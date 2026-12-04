@@ -99,6 +99,7 @@ jobs:
   tag:
     name: Push tag for revision
     needs: resolve-snap-info
+    if: ${{ github.ref == 'refs/heads/main' }}
     runs-on: ubuntu-latest
     permissions:
       contents: write
