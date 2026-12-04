@@ -49,6 +49,8 @@ jobs:
   build-checkbox-provider:
     name: Checkbox provider build
     runs-on: ubuntu-latest
+    # Only run if the release workflow completed successfully
+    if: ${{ github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success' }}
     steps:
       - name: Check out code
         uses: actions/checkout@v7
