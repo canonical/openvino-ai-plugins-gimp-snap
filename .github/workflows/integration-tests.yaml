@@ -49,6 +49,8 @@ jobs:
   build-checkbox-provider:
     name: Checkbox provider build
     runs-on: ubuntu-latest
+    # Only run if the release workflow completed successfully
+    if: ${{ github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success' }}
     steps:
       - name: Check out code
         uses: actions/checkout@v7
@@ -158,6 +160,7 @@ jobs:
           release: ${{ env.LAB_UBUNTU_RELEASE }}
           device_context: ${{ steps.device.outputs.details }}
           job_path: ${{ github.workspace }}/job.yaml
+          update_index: false
           outcome: skipped
           provision_outcome: ${{ steps.provision-status.outputs.provisioned == 'true' && 'passed' || steps.provision-status.outputs.provisioned == 'false' && 'failed' || 'unknown' }}
           job_id: ${{ steps.submit.outputs.id }}

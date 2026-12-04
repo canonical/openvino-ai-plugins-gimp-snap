@@ -14,10 +14,16 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
+env:
+  SNAP_NAME: openvino-ai-plugins-gimp
+
 jobs:
   release:
     name: Release to latest/edge
     runs-on: self-hosted-linux-amd64-jammy-xlarge
+    outputs:
+      version: ${{ steps.publish.outputs.version }}
+      revision: ${{ steps.publish.outputs.revision }}
     steps:
       - name: Checkout the source
         uses: actions/checkout@v7
@@ -43,16 +49,62 @@ jobs:
           SNAPCRAFT_STORE_CREDENTIALS: ${{ secrets.SNAP_STORE_PE_BOT }}
           SNAP_FILE: ${{ steps.build.outputs.snap }}
         run: |
-          snapcraft upload "$SNAP_FILE" --release=latest/edge
+          set -o pipefail
+          snapcraft upload "$SNAP_FILE" --release=latest/edge 2>&1 | tee upload.log
+          # Snap files are named <name>_<version>_<arch>.snap.
+          version="$(basename "$SNAP_FILE" .snap | cut -d_ -f2)"
+          revision="$(grep -oiE 'revision [0-9]+' upload.log | head -1 | grep -oE '[0-9]+' || true)"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "revision=$revision" >> "$GITHUB_OUTPUT"
+  resolve-snap-info:
+    name: Resolve snap version and revision
+    needs: release
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.snap-info.outputs.version }}
+      revision: ${{ steps.snap-info.outputs.revision }}
+    steps:
+      - name: Resolve the uploaded version and revision
+        id: snap-info
+        shell: bash
+        env:
+          VERSION: ${{ needs.release.outputs.version }}
+          REVISION: ${{ needs.release.outputs.revision }}
+        run: |
+          if [ -z "$VERSION" ]; then
+            echo "::error::Could not read the uploaded snap's version from the release job"
+            exit 1
+          fi
+          # Fall back to the store if the revision could not be read from the
+          # upload output. Retry until latest/edge shows the uploaded version,
+          # since the store can lag behind the upload or transiently return
+          # no latest/edge line.
+          if [ -z "$REVISION" ]; then
+            for attempt in {1..10}; do
+              edge_line=$(snap info "${SNAP_NAME}" | grep latest/edge || true)
+              if [ "$(echo "$edge_line" | awk '{print $2}')" = "$VERSION" ]; then
+                REVISION=$(echo "$edge_line" | cut -d "(" -f2 | cut -d ")" -f1)
+                break
+              fi
+              echo "latest/edge does not show version ${VERSION} yet: '${edge_line}' (attempt ${attempt}), retrying..."
+              sleep 30
+            done
+          fi
+          if ! [[ "$REVISION" =~ ^[0-9]+$ ]]; then
+            echo "::error::Could not resolve the revision of ${SNAP_NAME} ${VERSION} on latest/edge"
+            exit 1
+          fi
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "revision=$REVISION" >> "$GITHUB_OUTPUT"
   tag:
     name: Push tag for revision
-    needs: release
+    needs: resolve-snap-info
+    if: ${{ github.ref == 'refs/heads/main' }}
     runs-on: ubuntu-latest
     permissions:
       contents: write
     outputs:
       tag_name: ${{ steps.tag.outputs.tag_name }}
-      version: ${{ steps.tag.outputs.version }}
       created: ${{ steps.tag.outputs.created }}
     steps:
       - name: Checkout the source
@@ -62,14 +114,13 @@ jobs:
         shell: bash
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          version: ${{ needs.resolve-snap-info.outputs.version }}
+          revision: ${{ needs.resolve-snap-info.outputs.revision }}
         run: |
           git config --local user.email "action@github.com"
           git config --local user.name "GitHub Action"
-          revision=$(snap info openvino-ai-plugins-gimp | grep latest/edge | cut -d "(" -f2 | cut -d ")" -f1)
-          version=$(snap info openvino-ai-plugins-gimp | grep latest/edge | awk '{print $2}')
           tag_name="${version}-rev${revision}"
           echo "tag_name=${tag_name}" >> "$GITHUB_OUTPUT"
-          echo "version=${version}" >> "$GITHUB_OUTPUT"
           if git ls-remote --tags origin | grep -q "refs/tags/${tag_name}"; then
             echo "Tag ${tag_name} already exists in remote repo. Doing nothing."
             echo "created=false" >> "$GITHUB_OUTPUT"
@@ -80,7 +131,7 @@ jobs:
           fi
   github-release:
     name: Create GitHub release
-    needs: tag
+    needs: [resolve-snap-info, tag]
     if: needs.tag.outputs.created == 'true'
     runs-on: ubuntu-latest
     permissions:
@@ -95,7 +146,7 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TAG_NAME: ${{ needs.tag.outputs.tag_name }}
-          VERSION: ${{ needs.tag.outputs.version }}
+          VERSION: ${{ needs.resolve-snap-info.outputs.version }}
           UPSTREAM_REPO: intel/openvino-ai-plugins-gimp
         run: |
           # Find existing releases named "${VERSION}-<n>" to determine the counter.
