@@ -160,6 +160,7 @@ jobs:
           release: ${{ env.LAB_UBUNTU_RELEASE }}
           device_context: ${{ steps.device.outputs.details }}
           job_path: ${{ github.workspace }}/job.yaml
+          update_index: false
           outcome: skipped
           provision_outcome: ${{ steps.provision-status.outputs.provisioned == 'true' && 'passed' || steps.provision-status.outputs.provisioned == 'false' && 'failed' || 'unknown' }}
           job_id: ${{ steps.submit.outputs.id }}
