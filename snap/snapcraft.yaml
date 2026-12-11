@@ -4,9 +4,8 @@ summary: Intel's OpenVINO™ AI Plugins for GIMP
 description: |
   OpenVINO™ AI plugins for GIMP adds AI functionality to GIMP for
   stable diffusion, super resolution, and semantic segmentation.
-  The plugins can run on Intel CPU, NPU, or GPU devices. This snap
-  also provides an application for downloading models that can be
-  used with the stable diffusion plugin.
+  The plugins can run on Intel CPU, NPU, or GPU devices. Models for
+  the image generation plugin are installed from within GIMP.
 
 grade: stable
 confinement: strict
@@ -47,14 +46,16 @@ plugs:
     target: $SNAP/npu-libs
 
 apps:
-  model-setup:
-    command: openvino-gimp/usr/bin/python3 $SNAP/openvino-gimp/model_setup.py
+  # Runtime self-check of this snap (see self-check/self_check.py). It does
+  # NOT install models for GIMP and does not verify GIMP integration.
+  self-check:
+    command: openvino-gimp/usr/bin/python3 $SNAP/openvino-gimp/self_check.py
     command-chain: [ command-chain/set-runtime-env ]
     plugs:
       - opengl # Intel GPU access (device nodes)
       - intel-npu # Intel NPU access (device node)
       - npu-libs # Intel NPU access (libs)
-      - network # for downloading models
+      - network # for downloading the Checkbox test model (--install-model)
     environment:
       PATH: $PATH:$SNAP/openvino-gimp/usr/bin:$SNAP/openvino-gimp/bin
       LD_LIBRARY_PATH: $SNAP/openvino-gimp/usr/lib/$CRAFT_ARCH_TRIPLET_BUILD_FOR:$SNAP/npu-libs:$LD_LIBRARY_PATH
@@ -121,7 +122,6 @@ parts:
       fi
       mkdir -p ${CRAFT_PART_INSTALL}/weights
       cp -r weights/* ${CRAFT_PART_INSTALL}/weights/
-      cp model_setup.py ${CRAFT_PART_INSTALL}
       cp -r gimpopenvino/plugins/* ${CRAFT_PART_INSTALL}
       rm ${CRAFT_PART_INSTALL}/__init__.py
     build-environment:
@@ -166,7 +166,6 @@ parts:
       include: openvino-gimp/include
       lib: openvino-gimp/lib
       lib64: openvino-gimp/lib64
-      model_setup.py: openvino-gimp/model_setup.py
       share: openvino-gimp/share
       usr: openvino-gimp/usr
       var: openvino-gimp/var
@@ -208,6 +207,12 @@ parts:
       lib: openvino-gimp/usr/lib
       share: openvino-gimp/share
       usr: openvino-gimp/usr
+
+  self-check:
+    plugin: dump
+    source: self-check/
+    organize:
+      self_check.py: openvino-gimp/self_check.py
 
   command-chain:
     plugin: dump

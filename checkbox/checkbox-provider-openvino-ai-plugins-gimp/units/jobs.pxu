@@ -85,21 +85,26 @@ command:
   fi
   echo "Test success: ${CONFIG_FILE} and ${MODELS_DIR} do not exist."
 
-id: gimp/model_setup_empty_run
+id: gimp/self_check_run
 category_id: openvino-plugins
 flags: simple
-_summary: Check that model setup app runs successfully
+_summary: Check that the snap's runtime self-check runs successfully
+_description:
+  Runs openvino-ai-plugins-gimp.self-check, which performs first-run setup
+  (config + bundled semseg/superresolution weights) and lists the usable
+  OpenVINO devices from inside the openvino-ai-plugins-gimp snap. This does
+  NOT verify that GIMP is correctly integrated with the snap.
 estimated_duration: 5s
 requires:
-  executable.name == 'openvino-ai-plugins-gimp.model-setup'
+  executable.name == 'openvino-ai-plugins-gimp.self-check'
 depends:
   gimp/clean_install_dirs
 command:
   # reset environment vars to prevent python environment conflicts
   export -n PYTHONHOME PYTHONPATH PYTHONUSERBASE
-  # menu item 0 : exit stable diffusion model setup
-  echo "0" | openvino-ai-plugins-gimp.model-setup
-  echo "Test success: model setup application ran successfully."
+  set -e
+  openvino-ai-plugins-gimp.self-check
+  echo "Test success: self-check ran successfully."
 
 id: gimp/semseg_models_installed
 category_id: openvino-plugins
@@ -107,7 +112,7 @@ flags: simple
 _summary: Check that semantic segmentation models are installed
 estimated_duration: 2s
 depends:
-  gimp/model_setup_empty_run
+  gimp/self_check_run
 command:
   SEMSEG_DIR=${SNAP_REAL_HOME}/snap/openvino-ai-plugins-gimp/common/weights/semseg-ov
   file_cnt=$(ls ${SEMSEG_DIR} | wc -l)
@@ -123,7 +128,7 @@ flags: simple
 _summary: Check that super resolution models are installed
 estimated_duration: 2s
 depends:
-  gimp/model_setup_empty_run
+  gimp/self_check_run
 command:
   SUPERRES_DIR=${SNAP_REAL_HOME}/snap/openvino-ai-plugins-gimp/common/weights/superresolution-ov
   file_cnt=$(ls ${SUPERRES_DIR} | wc -l)
@@ -139,7 +144,7 @@ flags: simple
 _summary: Check that the GIMP OpenVINO config is installed
 estimated_duration: 2s
 depends:
-  gimp/model_setup_empty_run
+  gimp/self_check_run
 command:
   CONFIG_FILE=${SNAP_REAL_HOME}/snap/openvino-ai-plugins-gimp/common/gimp_openvino_config.json
   if [ ! -f ${CONFIG_FILE} ]; then
@@ -156,7 +161,7 @@ estimated_duration: 5s
 requires:
   executable.name == 'jq'
 depends:
-  gimp/model_setup_empty_run
+  gimp/self_check_run
   gimp/gimp_openvino_config_installed
 command:
   CONFIG_FILE=${SNAP_REAL_HOME}/snap/openvino-ai-plugins-gimp/common/gimp_openvino_config.json
@@ -176,7 +181,7 @@ requires:
   executable.name == 'jq'
   host_gpu.state == 'present'
 depends:
-  gimp/model_setup_empty_run
+  gimp/self_check_run
   gimp/gimp_openvino_config_installed
 command:
   CONFIG_FILE=${SNAP_REAL_HOME}/snap/openvino-ai-plugins-gimp/common/gimp_openvino_config.json
@@ -196,7 +201,7 @@ requires:
   executable.name == 'jq'
   host_npu.state == 'present'
 depends:
-  gimp/model_setup_empty_run
+  gimp/self_check_run
   gimp/gimp_openvino_config_installed
 command:
   CONFIG_FILE=${SNAP_REAL_HOME}/snap/openvino-ai-plugins-gimp/common/gimp_openvino_config.json
@@ -207,25 +212,32 @@ command:
   fi
   printf "Test success: found NPU in supported devices:\n${supported_devices}"
 
-id: gimp/model_setup_install_controlnet_scribble_model
+id: gimp/self_check_install_controlnet_scribble_model
 category_id: openvino-plugins
 flags: simple
-_summary: Check that model setup app can install a model
+_summary: Check that the snap's model manager can install a model
+_description:
+  Installs Stable Diffusion 1.5 ControlNet: Scribble with
+  openvino-ai-plugins-gimp.self-check --install-model. This exercises the
+  plugins' ModelManager (download and install) on real hardware inside the
+  openvino-ai-plugins-gimp snap only. The model is installed to this snap's
+  $SNAP_USER_COMMON, which GIMP cannot read, so this says nothing about
+  whether GIMP is correctly integrated with the snap.
+  This model is used on purpose because it is small: larger models have run
+  16 GiB lab machines out of memory. Do not switch to a different model
+  without re-validating memory use on lab hardware.
 estimated_duration: 5m
 requires:
-  executable.name == 'openvino-ai-plugins-gimp.model-setup'
+  executable.name == 'openvino-ai-plugins-gimp.self-check'
 depends:
   gimp/clean_install_dirs
 command:
   # reset environment vars to prevent python environment conflicts
   export -n PYTHONHOME PYTHONPATH PYTHONUSERBASE
-  # menu item 9 : install Stable Diffusion 1.5 Controlnet: Scribble
-  # menu item 0 : exit stable diffusion model setup
-  echo "9 0" | openvino-ai-plugins-gimp.model-setup
-  set -e
-  set -o pipefail
-  if echo "0" | openvino-ai-plugins-gimp.model-setup | grep "Stable Diffusion 1.5 Controlnet: Scribble (Installed)"; then
-    echo "Test success: installed stable diffusion 1.5 Controlnet scribble model using model-setup application."
+  # sd_15_scribble is the only model self-check accepts: it is small enough
+  # for 16 GiB lab machines (see self-check/self_check.py).
+  if openvino-ai-plugins-gimp.self-check --install-model sd_15_scribble; then
+    echo "Test success: installed stable diffusion 1.5 Controlnet scribble model using self-check."
   else
     >&2 echo "Test failure: stable diffusion 1.5 Controlnet scribble model not installed."
     exit 1

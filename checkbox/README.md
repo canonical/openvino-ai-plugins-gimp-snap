@@ -1,6 +1,6 @@
 # Checkbox Provider for OpenVINO AI Plugins for GIMP Snap
 
-This directory contains the Checkbox Provider for the OpenVINO AI Plugins for GIMP snap, including the snap recipe for building the snap and integrating with the Checkbox snap. The test plan runs the `openvino-ai-plugins-gimp.model-setup` tool to verify the functionality of the snap.
+This directory contains the Checkbox Provider for the OpenVINO AI Plugins for GIMP snap, including the snap recipe for building the snap and integrating with the Checkbox snap. The test plan runs the `openvino-ai-plugins-gimp.self-check` command to verify the snap's runtime (Python stack, OpenVINO devices, first-run setup and a small test model install). These tests run inside the `openvino-ai-plugins-gimp` snap only; they do not verify that GIMP is correctly integrated with the snap.
 
 ## Installation
 
@@ -37,7 +37,7 @@ By default, `checkbox-openvino-ai-plugins-gimp.install-full-deps` will NOT insta
 checkbox-openvino-ai-plugins-gimp.install-full-deps --install_from_store
 ```
 
-Note that the checkbox tests will install models to the same path(s) used by the `openvino-ai-plugins-gimp.model-setup` application. This is because the application has permissions to only write to certain paths, and thus users are not allowed the flexibility to install to any arbitrary path. Therefore, in order for the GIMP plugin tests to run, the models and a config file should be absent in order to test whether the application creates these files in the expected locations. Between checkbox runs, you can remove these files and directories by passing the `--clean_plugin_dirs` option:
+Note that the checkbox tests write the config file and models to the `openvino-ai-plugins-gimp` snap's own user data directory (`~/snap/openvino-ai-plugins-gimp/common`), which is the only place `openvino-ai-plugins-gimp.self-check` can write. GIMP does not read from this directory, so these files are only used by the tests. The tests check that this config file and these models are created, so they must not exist before a run. Between checkbox runs, you can remove these files and directories by passing the `--clean_plugin_dirs` option:
 
 ```
 checkbox-openvino-ai-plugins-gimp.install-full-deps --clean_plugin_dirs
