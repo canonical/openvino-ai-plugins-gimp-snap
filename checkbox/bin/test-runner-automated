@@ -1,4 +1,4 @@
-#!/usr/bin/env -S checkbox-cli-wrapper
+#!/usr/bin/env -S launcher-wrapper
 [launcher]
 app_id = com.canonical.certification:checkbox
 launcher_version = 1

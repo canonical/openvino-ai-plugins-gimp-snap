@@ -1,0 +1,23 @@
+#!/bin/sh
+# Interpreter for the test-runner launchers: runs checkbox-cli on a copy of
+# the launcher with [agent] normal_user set to the user running it.
+#
+# Without this, Checkbox guesses the user for non-root jobs (`ubuntu`, else
+# UID 1000, else UID 1001) and switches to it with sudo. On the lab devices
+# that guess is the logged-in `ubuntu` user, but on a machine where the
+# person running the tests is not that user (e.g. a domain account), every
+# job runs as someone else: device permission checks test the wrong user,
+# and sudo prompts for a password for each job.
+
+set -e
+
+launcher="$1"
+shift
+
+tmp_launcher=$(mktemp "${TMPDIR:-/tmp}/checkbox-launcher.XXXXXX")
+trap 'rm -f "$tmp_launcher"' EXIT
+
+cat "$launcher" > "$tmp_launcher"
+printf '\n[agent]\nnormal_user = %s\n' "$(id -un)" >> "$tmp_launcher"
+
+/snap/checkbox24/current/bin/checkbox-cli launcher "$tmp_launcher" "$@"

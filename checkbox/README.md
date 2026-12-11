@@ -47,6 +47,8 @@ checkbox-openvino-ai-plugins-gimp.install-full-deps --clean_plugin_dirs
 
 ## Automated run
 
+Both launchers run non-root jobs as the user who starts them (`[agent] normal_user` is set to `$(id -un)` by `bin/launcher-wrapper`), so run them as the user whose device access you want to test.
+
 ```
 checkbox-openvino-ai-plugins-gimp.test-runner-automated
 ```
