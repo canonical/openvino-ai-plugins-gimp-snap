@@ -65,15 +65,30 @@ parts:
   gimp-plugins:
     source-type: git
     source: https://github.com/intel/openvino-ai-plugins-gimp
-    source-tag: 3.3.0
+    # Testing upstream development branch (next release after 3.3.0)
+    source-branch: development
+    build-packages:
+      - git # optimum-intel is a git+https pip dependency upstream
     plugin: python
     override-pull: |
       craftctl default
-      # remove dependencies mounted from openvino-toolkit-2404 content producer snap
-      sed -i '/\"openvino\"/d' ./setup.py
-      sed -i '/\"numpy\"/d' ./setup.py
+      # Drop direct requirements provided by the openvino-toolkit-2404 stage-snap.
+      # Match by requirement *name* so version pins (e.g. "openvino>=2026.5")
+      # cannot silently defeat the removal; fail if nothing was removed.
+      python3 - <<'EOF'
+      import re, pathlib, sys
+      provided = {"openvino", "openvino-genai", "openvino-tokenizers", "openvino-telemetry", "numpy"}
+      p = pathlib.Path("setup.py")
+      src = p.read_text()
+      line = re.compile(r'^\s*"([A-Za-z0-9_.-]+)[^"]*",\s*(#.*)?\n', re.M)
+      norm = lambda n: re.sub(r"[-_.]+", "-", n).lower()
+      removed = [m.group(1) for m in line.finditer(src) if norm(m.group(1)) in provided]
+      p.write_text(line.sub(lambda m: "" if norm(m.group(1)) in provided else m.group(0), src))
+      print("removed from setup.py:", removed)
+      if "openvino" not in removed:
+          sys.exit("setup.py no longer lists openvino; update the snap's dependency filter")
+      EOF
       craftctl set version="$(git describe --tags --abbrev=4 --always)"
-      git apply ${CRAFT_PROJECT_DIR}/patches/001-optimum-cli-from-path.patch
       # This patch removes code from an installation utility that complicates snap packaging.
       # The code is commented instead of removed for easier reference in future snap packaging
       # and troubleshooting work.
@@ -91,6 +106,19 @@ parts:
       git apply ${CRAFT_PROJECT_DIR}/patches/003-fastsd-move-appdir-outside-snap.patch
     override-build: |
       craftctl default
+      # Transitive deps (optimum-intel -> openvino, openvino-tokenizers) still
+      # pull PyPI wheels. Remove them so only the openvino-toolkit-2404 builds
+      # (usr/lib/python3/dist-packages) are used, then fail the build if any
+      # OpenVINO PyPI package remains in the venv.
+      "${CRAFT_PART_INSTALL}/bin/python3" -m pip uninstall -y \
+        openvino openvino-genai openvino-tokenizers openvino-telemetry
+      site="${CRAFT_PART_INSTALL}/lib/python3.12/site-packages"
+      leftovers=$(find "${site}" -maxdepth 1 -iname 'openvino*' -printf '%f\n')
+      if [ -n "${leftovers}" ]; then
+        echo "PyPI OpenVINO packages still present in ${site}:"
+        echo "${leftovers}"
+        exit 1
+      fi
       mkdir -p ${CRAFT_PART_INSTALL}/weights
       cp -r weights/* ${CRAFT_PART_INSTALL}/weights/
       cp model_setup.py ${CRAFT_PART_INSTALL}
@@ -111,7 +139,7 @@ parts:
       - libxext6 # opencv-python dep
       - libgomp1 # pytorch dep
     stage-snaps:
-      - openvino-toolkit-2404/2026/stable
+      - openvino-toolkit-2404/latest/edge # 2026.5 required by development branch
     stage:
       - -lib/python3.12/site-packages/torch/lib/libtorchbind_test.so
       - -usr/lib/x86_64-linux-gnu/libGLU.so.1.3.1
