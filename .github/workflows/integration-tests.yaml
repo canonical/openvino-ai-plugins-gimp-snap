@@ -14,6 +14,7 @@ concurrency:
   cancel-in-progress: true
 
 env:
+  SNAP_NAME: openvino-ai-plugins-gimp
   CHECKBOX_PROVIDER_NAME: checkbox-openvino-ai-plugins-gimp
   TEST_OBSERVER_URL: https://test-observer-api.canonical.com
   # Lab history release to select devices from and record results under.
@@ -169,11 +170,24 @@ jobs:
           committer: 'partner-eng-bot <pe-bot@canonical.com>'
           auto_merge: true
           merge_method: squash
+      - name: Get numeric job ID
+        id: job-id
+        run: |
+          jobs=$(gh api /repos/${{ github.repository }}/actions/runs/${{ github.run_id }}/jobs)
+          # Matrix jobs include the tag in their name, e.g. "Testflinger Validation (intel-core-ultra-mtl)"
+          job_id=$(echo "$jobs" | jq -r '.jobs[] | select(.name | contains("${{ matrix.tag }}")) | .id')
+          echo "id=$job_id" >> $GITHUB_OUTPUT
+        env:
+          GH_TOKEN: ${{ github.token }}
       - name: Download checkbox artifacts
-        id: artifacts
         env:
           TESTFLINGER_CLIENT_ID: ${{ secrets.TESTFLINGER_CLIENT_ID }}
           TESTFLINGER_SECRET_KEY: ${{ secrets.TESTFLINGER_SECRET_KEY }}
+          TAG: ${{ matrix.tag }}
+          QUEUE: ${{ steps.device.outputs.queue }}
+          CI_LINK: https://github.com/${{ github.repository }}/actions/runs/${{ github.run_id }}/job/${{ steps.job-id.outputs.id }}
+          SNAP_VERSION: ${{ needs.resolve-snap-info.outputs.version }}
+          SNAP_REVISION: ${{ needs.resolve-snap-info.outputs.revision }}
         run: |
           # Download the job artifacts with retry logic
           for attempt in {1..10}; do
@@ -199,97 +213,154 @@ jobs:
             exit 1
           fi
 
-          # Extract submission.json from each tarball.
+          # Keep each checkbox tarball with its submission.json, plus the
+          # metadata the test-observer-upload job needs to report them later
+          # without re-running the tests.
           #
-          # This is necessary because the test plan is run twice:
+          # The test plan is run twice:
           # - Once on the original OEM image
           # - Once after upgrading all apt packages and rebooting
           #
           # The test observer uploader action cannot account for multiple
-          # submissions in a single run, so we need to extract them here and
-          # upload them separately.
+          # submissions in a single run, so each one is uploaded separately.
           #
-          queue="${{ steps.device.outputs.queue }}"
-          mkdir -p "extracted-artifacts/$queue"
+          test_plan=$(grep "^unit = " "${GITHUB_WORKSPACE}/checkbox/bin/test-runner-automated" | cut -d '=' -f2 | xargs)
+          labels=(pre-upgrade post-upgrade)
+          runs='[]'
           i=0
           for file in artifacts/*.tar.xz; do
             if [ -f "$file" ]; then
               echo "Extracting submission.json from: $file"
-              run_dir="extracted-artifacts/$queue/run-$i"
+              run_dir="checkbox-results/run-$i"
               mkdir -p "$run_dir"
+              cp "$file" "$run_dir/"
 
               # Extract only submission.json
               tar -xJf "$file" submission.json -O > "$run_dir/submission.json"
 
-              # Build environment key, for example: env0=intel-core-ultra-mtl-24.04.3-6.17-generic
+              # Build environment key, for example: intel-core-ultra-mtl-24.04.3-6.17-generic
               # Fall back to the distribution/uname collectors when inxi fails (it does on 26.04).
               kernel_ver=$(jq -r '([.system_information | .. | objects | to_entries[] | select(.key | endswith("#Kernel")) | .value] | first) // .system_information.uname.outputs.payload.kernel // "unknown"' "$run_dir/submission.json")
               os_ver=$(jq -r '(([.system_information | .. | objects | to_entries[] | select(.key | endswith("#Distro")) | .value] | first) // .system_information.distribution.outputs.payload.description // "") | (match("Ubuntu ([0-9.]+)").captures[0].string? // "unknown")' "$run_dir/submission.json")
-              echo "env$i=${{ matrix.tag }}-${os_ver}-${kernel_ver}" >> $GITHUB_OUTPUT
 
-              # Save tarball path to output
-              echo "tarball$i=$file" >> $GITHUB_OUTPUT
-
+              runs=$(jq -c \
+                --arg results "$run_dir/$(basename "$file")" \
+                --arg environment "${TAG}-${os_ver}-${kernel_ver}" \
+                --arg label "${labels[$i]:-run-$i}" \
+                '. + [{results: $results, environment: $environment, label: $label}]' <<< "$runs")
               i=$((i + 1))
             fi
           done
+
+          jq -n \
+            --arg tag "$TAG" \
+            --arg queue "$QUEUE" \
+            --arg ci_link "$CI_LINK" \
+            --arg test_plan "$test_plan" \
+            --arg version "$SNAP_VERSION" \
+            --arg revision "$SNAP_REVISION" \
+            --argjson runs "$runs" \
+            '{tag: $tag, queue: $queue, ci_link: $ci_link, test_plan: $test_plan, snap: {version: $version, revision: $revision}, runs: $runs}' \
+            > checkbox-results/to-metadata.json
+          cat checkbox-results/to-metadata.json
       - name: Upload checkbox artifacts
         uses: actions/upload-artifact@v7
         with:
-          name: checkbox-results-${{ steps.device.outputs.queue }}
-          path: extracted-artifacts/
-      - name: Get numeric job ID
-        id: job-id
-        run: |
-          jobs=$(gh api /repos/${{ github.repository }}/actions/runs/${{ github.run_id }}/jobs)
-          # Matrix jobs include the tag in their name, e.g. "Testflinger Validation (intel-core-ultra-mtl)"
-          job_id=$(echo "$jobs" | jq -r '.jobs[] | select(.name | contains("${{ matrix.tag }}")) | .id')
-          echo "id=$job_id" >> $GITHUB_OUTPUT
+          name: checkbox-results-${{ matrix.tag }}
+          path: checkbox-results/
+
+  # Kept separate from testflinger-validation so a Test Observer outage can be
+  # handled by re-running only this job: everything it needs is in the
+  # checkbox-results-<tag> artifact (kept 90 days). GitHub allows re-running
+  # jobs for up to 30 days after the original run.
+  test-observer-upload:
+    name: Test Observer upload
+    needs: [resolve-snap-info, testflinger-validation]
+    runs-on: ubuntu-latest
+    # Run even when some testflinger-validation legs failed; legs without
+    # results are skipped below.
+    if: ${{ always() && needs.resolve-snap-info.result == 'success' }}
+    permissions:
+      contents: read
+    strategy:
+      matrix:
+        tag: ["intel-core-ultra-mtl", "intel-core-ultra-arl", "intel-core-ultra-lnl", "intel-core-ultra-ptl"]
+      fail-fast: false
+    steps:
+      - name: Download checkbox results
+        id: download
+        continue-on-error: true
+        uses: actions/download-artifact@v8
+        with:
+          name: checkbox-results-${{ matrix.tag }}
+          path: checkbox-results
+      - name: Check for results
+        id: results
         env:
-          GH_TOKEN: ${{ github.token }}
-      - name: Generate TO start-payload
-        env:
-          SNAP_VERSION: ${{ needs.resolve-snap-info.outputs.version }}
-          SNAP_REVISION: ${{ needs.resolve-snap-info.outputs.revision }}
+          DOWNLOAD_OUTCOME: ${{ steps.download.outcome }}
+          TAG: ${{ matrix.tag }}
         run: |
-          test_plan=$(grep "^unit = " ${GITHUB_WORKSPACE}/checkbox/bin/test-runner-automated | cut -d '=' -f2 | xargs)
-          cat <<EOF > start-payload-0.json
-          {
-            "name": "openvino-ai-plugins-gimp",
-            "version": "${SNAP_VERSION}",
-            "arch": "amd64",
-            "test_plan": "${test_plan}",
-            "environment": "${{ steps.artifacts.outputs.env0 }}",
-            "initial_status": "IN_PROGRESS",
-            "needs_assignment": false,
-            "family": "snap",
-            "revision": "${SNAP_REVISION}",
-            "track": "latest",
-            "store": "ubuntu",
-            "branch": "",
-            "execution_stage": "edge"
-          }
-          EOF
-          jq '.environment = "${{ steps.artifacts.outputs.env1 }}"' start-payload-0.json > start-payload-1.json
+          if [ "$DOWNLOAD_OUTCOME" != "success" ] || [ ! -f checkbox-results/to-metadata.json ]; then
+            echo "::notice::No checkbox results for ${TAG}, nothing to upload"
+            echo "found=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "found=true" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Check out partner-eng-gh-actions
+        if: ${{ steps.results.outputs.found == 'true' }}
+        uses: actions/checkout@v7
+        with:
+          repository: canonical/partner-eng-gh-actions
+          ref: main
+          token: ${{ secrets.PE_BOT_PAT }}
+          path: .github/actions/partner-eng-gh-actions
+      - name: Generate TO start-payloads
+        id: payloads
+        if: ${{ steps.results.outputs.found == 'true' }}
+        run: |
+          metadata=checkbox-results/to-metadata.json
+          count=$(jq '.runs | length' "$metadata")
+          for ((i = 0; i < count; i++)); do
+            jq --arg name "$SNAP_NAME" --argjson i "$i" '{
+              name: $name,
+              version: .snap.version,
+              arch: "amd64",
+              test_plan: .test_plan,
+              environment: .runs[$i].environment,
+              initial_status: "IN_PROGRESS",
+              needs_assignment: false,
+              family: "snap",
+              revision: .snap.revision,
+              track: "latest",
+              store: "ubuntu",
+              branch: "",
+              execution_stage: "edge"
+            }' "$metadata" > "start-payload-$i.json"
+            # Paths are relative to the workspace, where the artifact is
+            # downloaded to checkbox-results/ as in testflinger-validation.
+            echo "tarball$i=$(jq -r --argjson i "$i" '.runs[$i].results' "$metadata")" >> "$GITHUB_OUTPUT"
+            echo "ci_link$i=$(jq -r --argjson i "$i" '.ci_link + "#" + .runs[$i].label' "$metadata")" >> "$GITHUB_OUTPUT"
+            cat "start-payload-$i.json"
+          done
       - name: Upload first test results to test observer
-        if: steps.artifacts.outputs.tarball0 != ''
+        if: ${{ steps.payloads.outputs.tarball0 != '' }}
         uses: ./.github/actions/partner-eng-gh-actions/.github/actions/test-observer-uploader
         with:
           results_type: checkbox
           owner: kobuk
           start_test_api_payload: start-payload-0.json
-          ci_link: https://github.com/${{ github.repository }}/actions/runs/${{ github.run_id }}/job/${{ steps.job-id.outputs.id }}#pre-upgrade
-          results: ${{ steps.artifacts.outputs.tarball0 }}
+          ci_link: ${{ steps.payloads.outputs.ci_link0 }}
+          results: ${{ steps.payloads.outputs.tarball0 }}
           test_observer_url: ${{ env.TEST_OBSERVER_URL }}
           api_key: ${{ secrets.TEST_OBSERVER_API_KEY_PRODUCTION }}
       - name: Upload second test results to test observer
-        if: steps.artifacts.outputs.tarball1 != ''
+        if: ${{ steps.payloads.outputs.tarball1 != '' }}
         uses: ./.github/actions/partner-eng-gh-actions/.github/actions/test-observer-uploader
         with:
           results_type: checkbox
           owner: kobuk
           start_test_api_payload: start-payload-1.json
-          ci_link: https://github.com/${{ github.repository }}/actions/runs/${{ github.run_id }}/job/${{ steps.job-id.outputs.id }}#post-upgrade
-          results: ${{ steps.artifacts.outputs.tarball1 }}
+          ci_link: ${{ steps.payloads.outputs.ci_link1 }}
+          results: ${{ steps.payloads.outputs.tarball1 }}
           test_observer_url: ${{ env.TEST_OBSERVER_URL }}
           api_key: ${{ secrets.TEST_OBSERVER_API_KEY_PRODUCTION }}
