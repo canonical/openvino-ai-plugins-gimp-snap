@@ -21,6 +21,12 @@ test_data:
     # ensure device is available before continuing
     wait-for-ssh --allow-degraded
 
+    # Keep the background apt jobs from holding the dpkg lock during the
+    # explicit upgrade below. disable --now also keeps the timers off after
+    # the reboot.
+    _run sudo systemctl disable --now apt-daily.timer apt-daily-upgrade.timer
+    _run sudo systemctl stop apt-daily.service apt-daily-upgrade.service unattended-upgrades.service
+
     echo
     echo "====== TARGET DEVICE CONNECTION INFO ======"
     echo
@@ -66,8 +72,9 @@ test_data:
     mkdir -p artifacts
     _get '/home/ubuntu/.local/share/checkbox-ng/*.tar.xz' artifacts/
 
-    _run sudo apt update
-    _run sudo apt -y upgrade
+    # The lock timeout covers an apt job that was mid-install when stopped.
+    _run sudo apt -o DPkg::Lock::Timeout=300 update
+    _run sudo apt -o DPkg::Lock::Timeout=300 -y upgrade
     _run sudo reboot
     # The first boot after a kernel upgrade can take longer than the default ~3 minutes.
     wait-for-ssh --allow-degraded --times 60
