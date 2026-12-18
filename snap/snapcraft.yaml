@@ -1,5 +1,5 @@
 name: openvino-ai-plugins-gimp
-base: core24
+base: core26
 summary: Intel's OpenVINO™ AI Plugins for GIMP
 description: |
   OpenVINO™ AI plugins for GIMP adds AI functionality to GIMP for
@@ -43,7 +43,7 @@ plugs:
     custom-device: intel-npu-device
   npu-libs:
     interface: content
-    content: npu-libs-2404
+    content: npu-libs-2604
     target: $SNAP/npu-libs
 
 apps:
@@ -58,7 +58,7 @@ apps:
     environment:
       PATH: $PATH:$SNAP/openvino-gimp/usr/bin:$SNAP/openvino-gimp/bin
       LD_LIBRARY_PATH: $SNAP/openvino-gimp/usr/lib/$CRAFT_ARCH_TRIPLET_BUILD_FOR:$SNAP/npu-libs:$LD_LIBRARY_PATH
-      PYTHONPATH: $SNAP/openvino-gimp/lib/python3.12/site-packages:$SNAP/openvino-gimp/usr/lib/python3/dist-packages:$PYTHONPATH
+      PYTHONPATH: $SNAP/openvino-gimp/lib/python3.14/site-packages:$SNAP/openvino-gimp/usr/lib/python3/dist-packages:$PYTHONPATH
       OCL_ICD_VENDORS: $SNAP/openvino-gimp/etc/OpenCL/vendors
 
 parts:
@@ -69,7 +69,7 @@ parts:
     plugin: python
     override-pull: |
       craftctl default
-      # remove dependencies mounted from openvino-toolkit-2404 content producer snap
+      # remove dependencies mounted from openvino-toolkit-2604 content producer snap
       sed -i '/\"openvino\"/d' ./setup.py
       sed -i '/\"numpy\"/d' ./setup.py
       craftctl set version="$(git describe --tags --abbrev=4 --always)"
@@ -96,11 +96,22 @@ parts:
       cp model_setup.py ${CRAFT_PART_INSTALL}
       cp -r gimpopenvino/plugins/* ${CRAFT_PART_INSTALL}
       rm ${CRAFT_PART_INSTALL}/__init__.py
+      # The plugin points script shebangs at $SNAP/bin/python3, which the
+      # organize below moves away. Use python3 from PATH instead.
+      grep -lr '^#!.*/bin/python3' "$CRAFT_PART_INSTALL/bin" | xargs -r sed -i '1s|^#!.*/bin/python3.*$|#!/usr/bin/env python3|'
     build-environment:
       - PIP_EXTRA_INDEX_URL: https://download.pytorch.org/whl/cpu
+    python-packages:
+      # torch 2.16 no longer exports torch.jit.trace, which the OpenVINO
+      # 2026.5 PyTorch frontend uses to convert models.
+      - torch<2.16
+    # core26 has no Python, so the interpreter and venv (ensurepip) must be
+    # staged for the python plugin.
     stage-packages:
       - python3-minimal # python interpreter
-      - python3.12-minimal # python interpreter
+      - python3.14-minimal # python interpreter
+      - libpython3-stdlib
+      - python3-venv
       - libva2 # openvino gpu plugin dep
       - libgl1 # opencv-python dep
       - libglu1-mesa # opencv-python dep
@@ -110,10 +121,12 @@ parts:
       - libx11-6 # opencv-python dep
       - libxext6 # opencv-python dep
       - libgomp1 # pytorch dep
-    stage-snaps:
-      - openvino-toolkit-2404/2026/stable
+    # TEMPORARY: openvino-toolkit-2604 is not in the store yet, so use a local
+    # build placed in the project directory (openvino-toolkit-2604_<version>_amd64.snap).
+    # Restore `stage-snaps: [openvino-toolkit-2604/2026/stable]` once it is published.
+    after: [openvino-toolkit]
     stage:
-      - -lib/python3.12/site-packages/torch/lib/libtorchbind_test.so
+      - -lib/python3.14/site-packages/torch/lib/libtorchbind_test.so
       - -usr/lib/x86_64-linux-gnu/libGLU.so.1.3.1
       - -usr/lib/x86_64-linux-gnu/libGLX_mesa.so.0.0.0
       - -usr/lib/x86_64-linux-gnu/libicuio.so.74.2
@@ -143,6 +156,16 @@ parts:
       usr: openvino-gimp/usr
       var: openvino-gimp/var
       weights: openvino-gimp/weights
+
+  openvino-toolkit:
+    plugin: dump
+    source: openvino-toolkit-2604_2026.5.1_amd64.snap
+    source-type: snap
+    organize:
+      '*': openvino-gimp/
+    stage:
+      - -openvino-gimp/meta
+      - -openvino-gimp/root
 
   intel-graphics:
     plugin: nil
@@ -203,7 +226,7 @@ lint:
       # by the linter because they are not
       # explicitly linked to any binary or
       # shared object
-      - openvino-gimp/lib/python3.12/site-packages/torch/*
+      - openvino-gimp/lib/python3.14/site-packages/torch/*
       - openvino-gimp/usr/lib/x86_64-linux-gnu/libGLU.so.1.3.1
       - openvino-gimp/usr/lib/x86_64-linux-gnu/libGLX_mesa.so.0.0.0
       - openvino-gimp/usr/lib/x86_64-linux-gnu/libOpenCL.so.1.0.0
