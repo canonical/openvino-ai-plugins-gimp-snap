@@ -65,7 +65,12 @@ parts:
   gimp-plugins:
     source-type: git
     source: https://github.com/intel/openvino-ai-plugins-gimp
-    source-tag: 3.3.0
+    # Build from upstream main until the next release: 3.3.0 caps transformers
+    # at 4.56.2, which breaks optimum-cli model conversion. main moves to
+    # transformers 5.10 / optimum 2.3. Return to source-tag at the next release.
+    source-commit: a8a282411b55c21443ee4a8de9709c4548d2deb5
+    build-packages:
+      - git # main pins optimum-intel as a git+https pip dependency
     plugin: python
     override-pull: |
       craftctl default
@@ -124,6 +129,10 @@ parts:
       rm ${CRAFT_PART_INSTALL}/__init__.py
     build-environment:
       - PIP_EXTRA_INDEX_URL: https://download.pytorch.org/whl/cpu
+    python-packages:
+      # torch 2.16 no longer exports torch.jit.script and torch.jit.trace,
+      # which diffusers and the OpenVINO 2026.5 PyTorch frontend use.
+      - torch<2.16
     stage-packages:
       - python3-minimal # python interpreter
       - python3.12-minimal # python interpreter
