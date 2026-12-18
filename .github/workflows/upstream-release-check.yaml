@@ -58,6 +58,19 @@ jobs:
             exit 0
           fi
 
+          # Between releases the snap may pin an upstream commit instead of a
+          # tag. Only move to a release once it contains that commit.
+          current_commit="$(sed -nE 's/^[[:space:]]*source-commit:[[:space:]]*(\S+).*/\1/p' "${SNAPCRAFT_YAML}" | head -n1)"
+          if [[ -n "${current_commit}" ]]; then
+            echo "Current source-commit: ${current_commit}"
+            status="$(gh api "repos/${UPSTREAM_REPO}/compare/${latest_tag}...${current_commit}" --jq '.status')"
+            if [[ "${status}" != "behind" && "${status}" != "identical" ]]; then
+              echo "Latest tag ${latest_tag} does not include ${current_commit} (${status})."
+              echo "update=false" >> "${GITHUB_OUTPUT}"
+              exit 0
+            fi
+          fi
+
           # openvino version the new release depends on. The pin has lived in
           # requirements.txt (<= 3.2.1) and in setup.py's install_requires
           # (>= 3.3.0), so check both and take the first match.
@@ -106,6 +119,7 @@ jobs:
         run: |
           set -euo pipefail
           sed -i -E "s|^([[:space:]]*source-tag:[[:space:]]*).*|\1${LATEST_TAG}|" "${SNAPCRAFT_YAML}"
+          sed -i -E "s|^([[:space:]]*)source-commit:[[:space:]]*.*|\1source-tag: ${LATEST_TAG}|" "${SNAPCRAFT_YAML}"
           sed -i -E "s|(${CONTENT_SNAP}/)[0-9]+(/stable)|\1${OPENVINO_MAJOR}\2|" "${SNAPCRAFT_YAML}"
           git --no-pager diff -- "${SNAPCRAFT_YAML}"
 
