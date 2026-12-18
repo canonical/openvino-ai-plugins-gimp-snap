@@ -133,8 +133,8 @@ parts:
     build-environment:
       - PIP_EXTRA_INDEX_URL: https://download.pytorch.org/whl/cpu
     python-packages:
-      # torch 2.16 no longer exports torch.jit.trace, which the OpenVINO
-      # 2026.5 PyTorch frontend uses to convert models.
+      # torch 2.16 no longer exports torch.jit.script and torch.jit.trace,
+      # which diffusers and the OpenVINO 2026.5 PyTorch frontend use.
       - torch<2.16
     # core26 has no Python, so the interpreter and venv (ensurepip) must be
     # staged for the python plugin.
