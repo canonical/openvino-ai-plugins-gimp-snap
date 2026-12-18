@@ -2,7 +2,7 @@ name: Upstream release check
 
 # Opens a single pull request when a new openvino-ai-plugins-gimp upstream
 # release exists AND the openvino major version it depends on matches an existing
-# stable track of the openvino-toolkit-2404 content snap. The PR bumps both the
+# stable track of the openvino-toolkit-2604 content snap. The PR bumps both the
 # source-tag and the content-snap year track in snap/snapcraft.yaml together.
 #
 # If a new release needs an openvino major that has no matching stable track yet,
@@ -24,7 +24,7 @@ concurrency:
 
 env:
   UPSTREAM_REPO: intel/openvino-ai-plugins-gimp
-  CONTENT_SNAP: openvino-toolkit-2404
+  CONTENT_SNAP: openvino-toolkit-2604
   SNAPCRAFT_YAML: snap/snapcraft.yaml
 
 jobs:

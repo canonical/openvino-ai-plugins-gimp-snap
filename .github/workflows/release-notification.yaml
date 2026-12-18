@@ -93,7 +93,7 @@ jobs:
             exit 1
           fi
 
-          # Plugins version, base, architectures and the openvino-toolkit-2404
+          # Plugins version, base, architectures and the openvino-toolkit-2604
           # channel staged into the snap, from snapcraft.yaml at the tag.
           read -r base arches plugins_tag toolkit < <(python3 - <<'EOF'
           import yaml
@@ -101,7 +101,7 @@ jobs:
               y = yaml.safe_load(f)
           part = y["parts"]["gimp-plugins"]
           toolkit = next(
-              (s for s in part.get("stage-snaps", []) if s.startswith("openvino-toolkit-2404")),
+              (s for s in part.get("stage-snaps", []) if s.startswith("openvino-toolkit-2604")),
               "-",
           )
           print(
