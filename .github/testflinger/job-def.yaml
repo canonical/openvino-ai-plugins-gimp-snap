@@ -55,7 +55,7 @@ test_data:
     _run sudo snap refresh
     _run sudo snap install openvino-ai-plugins-gimp --channel latest/edge
 
-    _run sudo snap install checkbox24
+    _run sudo snap install checkbox26
     _put attachments/test/checkbox-openvino-ai-plugins-gimp.snap :/home/ubuntu/checkbox-openvino-ai-plugins-gimp.snap
     _run sudo snap install --dangerous --classic /home/ubuntu/checkbox-openvino-ai-plugins-gimp.snap
 

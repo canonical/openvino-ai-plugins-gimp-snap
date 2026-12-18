@@ -8,7 +8,7 @@ Prerequisites:
 
 ```
 sudo snap install --classic snapcraft
-sudo snap install checkbox24
+sudo snap install checkbox26
 sudo snap install lxd
 sudo adduser ubuntu lxd
 lxd init --auto

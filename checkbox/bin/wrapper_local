@@ -4,12 +4,12 @@
 # Launcher common exports for any checkbox app #
 ################################################
 
-RUNTIME=/snap/checkbox24/current
+RUNTIME=/snap/checkbox26/current
 if [ ! -d "$RUNTIME" ]; then
-    echo "You need to install the checkbox24 snap."
+    echo "You need to install the checkbox26 snap."
     echo ""
     echo "You can do this with this command:"
-    echo "snap install checkbox24"
+    echo "snap install checkbox26"
     exit 1
 fi
 
@@ -29,8 +29,8 @@ else
   exit 0
 fi
 # Ensure python3 interpreter from provider snap is used rather than the one from
-# the checkbox24 snap. This enables better host OS support by ensuring that the
-# python interpreter is using libs from core24 rather than the host.
+# the checkbox26 snap. This enables better host OS support by ensuring that the
+# python interpreter is using libs from core26 rather than the host.
 export PATH="$SNAP/usr/bin:$SNAP/providers/checkbox-provider-openvino-ai-plugins-gimp/bin/:$PATH"
 
 exec "$@"
